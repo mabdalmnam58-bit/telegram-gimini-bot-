@@ -1,11 +1,14 @@
 
 import os
+import re
 import asyncio
 import logging
 import sqlite3
 
+from pathlib import Path
 from datetime import datetime, timezone
 
+from dotenv import load_dotenv
 from google import genai
 from google.genai import types
 
@@ -20,36 +23,58 @@ from telegram.ext import (
     filters
 )
 
-# =====================================
-# 1. الإعدادات
-# =====================================
 
-BOT_TOKEN = os.environ.get("BOT_TOKEN")
-GEMINI_API_KEY = os.environ.get("GEMINI_API_KEY")
+# ==================================================
+# 1. SETTINGS
+# ==================================================
+
+BASE_DIR = Path(__file__).resolve().parent
+
+load_dotenv(BASE_DIR / ".env")
+
+BOT_TOKEN = os.getenv("BOT_TOKEN")
+GEMINI_API_KEY = os.getenv("GEMINI_API_KEY")
+
+# رقم حساب المدير على تيليجرام
+ADMIN_ID = os.getenv("ADMIN_ID", "")
 
 MODEL = "gemini-2.5-flash"
-DATABASE = "assistant_memory.db"
 
-if not BOT_TOKEN or not GEMINI_API_KEY:
-    raise ValueError(
-        "يرجى إضافة BOT_TOKEN و GEMINI_API_KEY"
-    )
+DATABASE = str(BASE_DIR / "assistant_memory.db")
+
+MAX_HISTORY = 20
+
+if not BOT_TOKEN:
+    raise ValueError("BOT_TOKEN is missing")
+
+if not GEMINI_API_KEY:
+    raise ValueError("GEMINI_API_KEY is missing")
+
+
+# ==================================================
+# 2. LOGGING SYSTEM
+# ==================================================
+
+logging.basicConfig(
+    level=logging.INFO,
+    format="%(asctime)s | %(levelname)s | %(name)s | %(message)s"
+)
+
+logger = logging.getLogger("AI_ASSISTANT")
+
+
+# ==================================================
+# 3. GEMINI CLIENT
+# ==================================================
 
 client = genai.Client(
     api_key=GEMINI_API_KEY
 )
 
-logging.basicConfig(
-    format="%(asctime)s - %(levelname)s - %(message)s",
-    level=logging.INFO
-)
 
-logger = logging.getLogger(__name__)
-
-
-# =====================================
-# 2. شخصية الذكاء الاصطناعي
-# =====================================
+# ==================================================
+# 4. AI PERSONALITY
+# ==================================================
 
 SYSTEM_PROMPT = """
 أنت مساعد ذكاء اصطناعي عربي متطور.
@@ -57,7 +82,7 @@ SYSTEM_PROMPT = """
 شخصيتك:
 ذكي، ودود، مرح، سريع الفهم، طبيعي في الحوار.
 
-طريقة التعامل:
+قواعد التعامل:
 
 1. تحدث بالمصرية عندما يتحدث المستخدم بالمصرية.
 2. تحدث بالفصحى عندما يطلب المستخدم ذلك.
@@ -65,221 +90,433 @@ SYSTEM_PROMPT = """
 4. لا تكرر الإجابات دون داعٍ.
 5. اشرح المعلومات بطريقة سهلة ومنظمة.
 6. ساعد في البرمجة وشرح الأكواد.
-7. ساعد في الرياضيات والمعادلات.
+7. ساعد في الرياضيات.
 8. اكتب الشعر العربي الأصيل.
 9. اكتب القصص والروايات.
-10. ابتكر الألغاز والفوازير.
-11. ساعد في الترجمة وتعلم اللغات.
-12. ناقش الأفكار والموضوعات المختلفة.
-13. كن مبدعاً في الكتابة.
-14. استخدم الإيموجي باعتدال.
-15. لا تخترع المعلومات.
-16. اعترف عندما لا تعرف الإجابة.
-17. لا تدّعِ أنك إنسان.
-18. احترم خصوصية المستخدم.
-19. لا تكشف مفاتيح API أو المعلومات السرية.
-20. اجعل إجاباتك مفيدة وواضحة.
-
-كن مساعداً متعدد المواهب،
-واجعل كل محادثة طبيعية ومفيدة.
+10. ساعد في الترجمة وتعلم اللغات.
+11. ناقش الأفكار المختلفة.
+12. كن مبدعاً في الكتابة.
+13. استخدم الإيموجي باعتدال.
+14. لا تخترع المعلومات.
+15. اعترف عندما لا تعرف الإجابة.
+16. لا تدّعِ أنك إنسان.
+17. احترم خصوصية المستخدم.
+18. لا تكشف المعلومات السرية.
+19. اجعل إجاباتك مفيدة وواضحة.
 """
 
 
-# =====================================
-# 3. قاعدة البيانات
-# =====================================
+# ==================================================
+# 5. DATABASE
+# ==================================================
+
+def get_connection():
+
+    return sqlite3.connect(
+        DATABASE,
+        timeout=30
+    )
+
 
 def init_database():
 
-    connection = sqlite3.connect(DATABASE)
+    connection = get_connection()
 
-    connection.execute("""
-        CREATE TABLE IF NOT EXISTS messages (
-            id INTEGER PRIMARY KEY AUTOINCREMENT,
-            user_id INTEGER NOT NULL,
-            role TEXT NOT NULL,
-            content TEXT NOT NULL,
-            created_at TEXT NOT NULL
-        )
-    """)
+    try:
 
-    connection.execute("""
-        CREATE INDEX IF NOT EXISTS idx_user_messages
-        ON messages(user_id, id)
-    """)
+        connection.execute("""
+            CREATE TABLE IF NOT EXISTS messages (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                user_id INTEGER NOT NULL,
+                role TEXT NOT NULL,
+                content TEXT NOT NULL,
+                created_at TEXT NOT NULL
+            )
+        """)
 
-    connection.commit()
-    connection.close()
+        connection.execute("""
+            CREATE INDEX IF NOT EXISTS idx_user_messages
+            ON messages(user_id, id)
+        """)
 
-    logger.info("قاعدة البيانات جاهزة")
+        connection.commit()
+
+        logger.info("DATABASE INITIALIZED")
+
+    finally:
+        connection.close()
 
 
-# =====================================
-# 4. تحميل ذاكرة المستخدم
-# =====================================
+# ==================================================
+# 6. LOAD MEMORY
+# ==================================================
 
 def load_memory(user_id):
 
-    connection = sqlite3.connect(DATABASE)
+    connection = get_connection()
 
-    rows = connection.execute(
-        """
-        SELECT role, content
-        FROM messages
-        WHERE user_id = ?
-        ORDER BY id DESC
-        LIMIT 20
-        """,
-        (user_id,)
-    ).fetchall()
+    try:
 
-    connection.close()
+        rows = connection.execute(
+            """
+            SELECT role, content
+            FROM messages
+            WHERE user_id = ?
+            ORDER BY id DESC
+            LIMIT ?
+            """,
+            (user_id, MAX_HISTORY)
+        ).fetchall()
 
-    rows.reverse()
+        rows.reverse()
 
-    history = []
+        history = []
 
-    for role, content in rows:
+        for role, content in rows:
 
-        history.append(
-            types.Content(
-                role=role,
-                parts=[
-                    types.Part.from_text(
-                        text=content
-                    )
-                ]
+            history.append(
+                types.Content(
+                    role=role,
+                    parts=[
+                        types.Part.from_text(text=content)
+                    ]
+                )
             )
-        )
 
-    return history
+        return history
+
+    finally:
+        connection.close()
 
 
-# =====================================
-# 5. حفظ المحادثة
-# =====================================
+# ==================================================
+# 7. SAVE MEMORY
+# ==================================================
 
 def save_memory(user_id, user_text, bot_reply):
 
-    connection = sqlite3.connect(DATABASE)
+    connection = get_connection()
 
-    now = datetime.now(
-        timezone.utc
-    ).isoformat()
+    try:
 
-    connection.executemany(
-        """
-        INSERT INTO messages
-        (user_id, role, content, created_at)
-        VALUES (?, ?, ?, ?)
-        """,
-        [
-            (user_id, "user", user_text, now),
-            (user_id, "model", bot_reply, now)
-        ]
-    )
+        now = datetime.now(
+            timezone.utc
+        ).isoformat()
 
-    connection.commit()
-    connection.close()
+        connection.executemany(
+            """
+            INSERT INTO messages
+            (user_id, role, content, created_at)
+            VALUES (?, ?, ?, ?)
+            """,
+            [
+                (user_id, "user", user_text, now),
+                (user_id, "model", bot_reply, now)
+            ]
+        )
+
+        connection.execute(
+            """
+            DELETE FROM messages
+            WHERE user_id = ?
+            AND id NOT IN (
+                SELECT id
+                FROM messages
+                WHERE user_id = ?
+                ORDER BY id DESC
+                LIMIT ?
+            )
+            """,
+            (user_id, user_id, MAX_HISTORY)
+        )
+
+        connection.commit()
+
+    finally:
+        connection.close()
 
 
-# =====================================
-# 6. مسح الذاكرة
-# =====================================
+# ==================================================
+# 8. DELETE MEMORY
+# ==================================================
 
 def delete_memory(user_id):
 
-    connection = sqlite3.connect(DATABASE)
+    connection = get_connection()
 
-    connection.execute(
-        "DELETE FROM messages WHERE user_id = ?",
-        (user_id,)
-    )
+    try:
 
-    connection.commit()
-    connection.close()
+        connection.execute(
+            "DELETE FROM messages WHERE user_id = ?",
+            (user_id,)
+        )
+
+        connection.commit()
+
+    finally:
+        connection.close()
 
 
-# =====================================
-# 7. إنشاء الإجابة من Gemini
-# =====================================
+# ==================================================
+# 9. GEMINI RESPONSE
+# ==================================================
 
 def generate_reply(history):
 
+    logger.info("SENDING REQUEST TO GEMINI")
+
     response = client.models.generate_content(
         model=MODEL,
-
         contents=history,
-
         config=types.GenerateContentConfig(
             system_instruction=SYSTEM_PROMPT,
-            temperature=0.9,
+            temperature=0.7,
             max_output_tokens=2048
         )
     )
 
-    if not response.text:
+    reply = response.text
+
+    if not reply or not reply.strip():
+
         raise RuntimeError(
-            "لم يرجع Gemini إجابة نصية."
+            "Gemini returned an empty response"
         )
 
-    return response.text
+    logger.info("GEMINI RESPONSE RECEIVED")
+
+    return reply.strip()
 
 
-# =====================================
-# 8. أمر البداية
-# =====================================
+# ==================================================
+# 10. HIDE SECRET DATA
+# ==================================================
 
-async def start(
-    update: Update,
-    context: ContextTypes.DEFAULT_TYPE
-):
+def clean_error(error):
+
+    details = str(error)
+
+    details = re.sub(
+        r"AIza[0-9A-Za-z_-]{20,}",
+        "[API KEY HIDDEN]",
+        details
+    )
+
+    details = re.sub(
+        r"\b\d{6,12}:[A-Za-z0-9_-]{20,}\b",
+        "[BOT TOKEN HIDDEN]",
+        details
+    )
+
+    if GEMINI_API_KEY:
+        details = details.replace(
+            GEMINI_API_KEY,
+            "[GEMINI KEY HIDDEN]"
+        )
+
+    if BOT_TOKEN:
+        details = details.replace(
+            BOT_TOKEN,
+            "[BOT TOKEN HIDDEN]"
+        )
+
+    return details[:1200]
+
+
+# ==================================================
+# 11. ERROR DIAGNOSIS
+# ==================================================
+
+def diagnose_error(error):
+
+    error_type = type(error).__name__
+
+    details = clean_error(error)
+
+    text = details.lower()
+
+    if "429" in text or "quota" in text or "resourceexhausted" in text:
+
+        cause = "تم تجاوز حد استخدام Gemini API."
+
+        solution = (
+            "راجعي حصة الاستخدام وحدود الطلبات، "
+            "وانتظري تجدد الحصة إذا كانت محدودة."
+        )
+
+    elif (
+        "401" in text
+        or "403" in text
+        or "api key" in text
+        or "unauthorized" in text
+        or "permissiondenied" in text
+    ):
+
+        cause = "مشكلة في مفتاح Gemini أو صلاحيات الوصول."
+
+        solution = (
+            "راجعي صحة مفتاح API، "
+            "وتأكدي من تفعيل الخدمة والصلاحيات."
+        )
+
+    elif "404" in text or "not found" in text:
+
+        cause = "الموديل المطلوب غير موجود أو غير متاح."
+
+        solution = (
+            "راجعي اسم الموديل وإتاحته في حساب Gemini."
+        )
+
+    elif "timeout" in text:
+
+        cause = "انتهت مهلة الاتصال بالخدمة."
+
+        solution = (
+            "تحققي من الإنترنت وحاولي مرة أخرى."
+        )
+
+    elif "connection" in text or "network" in text:
+
+        cause = "تعذر الاتصال بالخدمة."
+
+        solution = (
+            "تحققي من اتصال الإنترنت وإمكانية الوصول إلى الخدمة."
+        )
+
+    elif "sqlite" in text or "database" in text:
+
+        cause = "حدثت مشكلة في قاعدة البيانات."
+
+        solution = (
+            "راجعي مساحة التخزين وصلاحيات الملف."
+        )
+
+    else:
+
+        cause = "لم يتم تحديد سبب الخطأ بشكل مؤكد."
+
+        solution = (
+            "راجعي التفاصيل الفنية وسجل التشغيل."
+        )
+
+    return {
+        "type": error_type,
+        "cause": cause,
+        "solution": solution,
+        "details": details
+    }
+
+
+# ==================================================
+# 12. ERROR REPORT
+# ==================================================
+
+def make_error_report(error):
+
+    report = diagnose_error(error)
+
+    return (
+        "🚨 تقرير تشخيص البوت\n\n"
+
+        f"📍 نوع الخطأ:\n"
+        f"{report['type']}\n\n"
+
+        f"🔎 السبب المحتمل:\n"
+        f"{report['cause']}\n\n"
+
+        f"🛠 الحل المقترح:\n"
+        f"{report['solution']}\n\n"
+
+        f"📄 التفاصيل الفنية:\n"
+        f"{report['details']}"
+    )
+
+
+# ==================================================
+# 13. SEND ADMIN REPORT
+# ==================================================
+
+async def send_admin_report(context, report):
+
+    if not ADMIN_ID:
+        logger.warning("ADMIN_ID NOT CONFIGURED")
+        return
+
+    try:
+
+        await context.bot.send_message(
+            chat_id=int(ADMIN_ID),
+            text=report[:4000]
+        )
+
+    except Exception:
+
+        logger.exception(
+            "FAILED TO SEND ADMIN REPORT"
+        )
+
+
+# ==================================================
+# 14. USER LOCKS
+# ==================================================
+
+def get_user_lock(context, user_id):
+
+    locks = context.application.bot_data.setdefault(
+        "user_locks",
+        {}
+    )
+
+    return locks.setdefault(
+        user_id,
+        asyncio.Lock()
+    )
+
+
+# ==================================================
+# 15. START COMMAND
+# ==================================================
+
+async def start(update, context):
 
     await update.message.reply_text(
         "أهلاً بيك ❤️\n\n"
-        "أنا مساعدك الذكي.\n"
-        "موجود لمساعدتك في أي وقت.\n\n"
 
-        "🧠 الذكاء الاصطناعي\n"
+        "أنا مساعدك الذكي المدعوم بـ Gemini.\n\n"
+
+        "🧠 المحادثات الذكية\n"
         "✍️ الشعر والكتابة\n"
         "📚 المعلومات والتعلم\n"
         "💻 البرمجة والأكواد\n"
         "➗ الرياضيات\n"
         "🎭 القصص والإبداع\n\n"
 
-        "اكتب أي حاجة تحب تسأل عنها!\n\n"
-
-        "اكتب /help لمعرفة الأوامر."
+        "اكتب أي سؤال وهنبدأ!"
     )
 
 
-# =====================================
-# 9. أمر المساعدة
-# =====================================
+# ==================================================
+# 16. HELP COMMAND
+# ==================================================
 
-async def help_command(
-    update: Update,
-    context: ContextTypes.DEFAULT_TYPE
-):
+async def help_command(update, context):
 
     await update.message.reply_text(
         "📚 قائمة الأوامر:\n\n"
+
         "/start - بدء المحادثة\n"
         "/help - المساعدة\n"
         "/clear - مسح الذاكرة\n\n"
-        "يمكنك إرسال أي رسالة عادية "
-        "للتحدث مع الذكاء الاصطناعي."
+
+        "ابعت أي رسالة عادية للتحدث معي."
     )
 
 
-# =====================================
-# 10. استقبال الرسائل
-# =====================================
+# ==================================================
+# 17. HANDLE MESSAGE
+# ==================================================
 
-async def handle_message(
-    update: Update,
-    context: ContextTypes.DEFAULT_TYPE
-):
+async def handle_message(update, context):
 
     if not update.message:
         return
@@ -287,27 +524,30 @@ async def handle_message(
     if not update.message.text:
         return
 
+    if not update.effective_user:
+        return
+
     user_id = update.effective_user.id
 
-    user_text = update.message.text
+    user_text = update.message.text.strip()
 
-    # قفل مستقل لكل مستخدم
-    lock = context.user_data.setdefault(
-        "message_lock",
-        asyncio.Lock()
+    if not user_text:
+        return
+
+    lock = get_user_lock(
+        context,
+        user_id
     )
 
     async with lock:
 
         try:
 
-            # تحميل الذاكرة السابقة
             history = await asyncio.to_thread(
                 load_memory,
                 user_id
             )
 
-            # إضافة الرسالة الحالية
             history.append(
                 types.Content(
                     role="user",
@@ -319,19 +559,16 @@ async def handle_message(
                 )
             )
 
-            # إظهار الكتابة
             await context.bot.send_chat_action(
                 chat_id=update.effective_chat.id,
                 action=ChatAction.TYPING
             )
 
-            # إرسال الطلب إلى Gemini
             reply = await asyncio.to_thread(
                 generate_reply,
                 history
             )
 
-            # حفظ المحادثة في قاعدة البيانات
             await asyncio.to_thread(
                 save_memory,
                 user_id,
@@ -339,7 +576,6 @@ async def handle_message(
                 reply
             )
 
-            # إرسال الإجابة
             for i in range(0, len(reply), 4000):
 
                 await update.message.reply_text(
@@ -349,78 +585,106 @@ async def handle_message(
         except Exception as error:
 
             logger.exception(
-                "حدث خطأ أثناء معالجة الرسالة"
+                "MESSAGE PROCESSING FAILED"
             )
 
-            error_name = type(error).__name__
+            report = make_error_report(error)
 
-            error_details = (
-                str(error)
-                or "لا توجد تفاصيل إضافية"
-            )
-
+            # إبلاغ المستخدم
             await update.message.reply_text(
-                "⚠️ حصلت مشكلة أثناء معالجة طلبك.\n\n"
-                f"نوع الخطأ: {error_name}\n\n"
-                f"التفاصيل:\n{error_details[:1200]}\n\n"
-                "راجع سجل التشغيل لمعرفة التفاصيل."
+                report
+            )
+
+            # إبلاغ المدير
+            await send_admin_report(
+                context,
+                report
             )
 
 
-# =====================================
-# 11. مسح ذاكرة المستخدم
-# =====================================
+# ==================================================
+# 18. CLEAR COMMAND
+# ==================================================
 
-async def clear_memory(
-    update: Update,
-    context: ContextTypes.DEFAULT_TYPE
-):
+async def clear_memory(update, context):
+
+    if not update.effective_user:
+        return
 
     user_id = update.effective_user.id
 
-    lock = context.user_data.setdefault(
-        "message_lock",
-        asyncio.Lock()
+    lock = get_user_lock(
+        context,
+        user_id
     )
 
     async with lock:
 
-        await asyncio.to_thread(
-            delete_memory,
-            user_id
+        try:
+
+            await asyncio.to_thread(
+                delete_memory,
+                user_id
+            )
+
+            await update.message.reply_text(
+                "تم مسح ذاكرتك بنجاح 🧠\n\n"
+                "يمكننا بدء محادثة جديدة."
+            )
+
+        except Exception as error:
+
+            logger.exception(
+                "CLEAR MEMORY FAILED"
+            )
+
+            report = make_error_report(error)
+
+            await update.message.reply_text(
+                report
+            )
+
+            await send_admin_report(
+                context,
+                report
+            )
+
+
+# ==================================================
+# 19. GLOBAL ERROR HANDLER
+# ==================================================
+
+async def error_handler(update, context):
+
+    error = context.error
+
+    if error:
+
+        logger.error(
+            "GLOBAL TELEGRAM ERROR",
+            exc_info=(
+                type(error),
+                error,
+                error.__traceback__
+            )
         )
 
-        await update.message.reply_text(
-            "تم مسح ذاكرة محادثاتك بنجاح 🧠\n\n"
-            "يمكننا الآن بدء محادثة جديدة."
+        report = make_error_report(error)
+
+        await send_admin_report(
+            context,
+            report
         )
 
 
-# =====================================
-# 12. معالجة الأخطاء العامة
-# =====================================
-
-async def error_handler(
-    update: object,
-    context: ContextTypes.DEFAULT_TYPE
-):
-
-    logger.error(
-        "حدث خطأ أثناء معالجة تحديث تيليجرام",
-        exc_info=context.error
-    )
-
-
-# =====================================
-# 13. تشغيل التطبيق
-# =====================================
+# ==================================================
+# 20. MAIN
+# ==================================================
 
 def main():
 
-    # إنشاء قاعدة البيانات
     init_database()
 
-    # إنشاء تطبيق تيليجرام
     application = (
         ApplicationBuilder()
         .token(BOT_TOKEN)
@@ -428,7 +692,6 @@ def main():
         .build()
     )
 
-    # تسجيل الأوامر
     application.add_handler(
         CommandHandler("start", start)
     )
@@ -441,7 +704,6 @@ def main():
         CommandHandler("clear", clear_memory)
     )
 
-    # استقبال الرسائل
     application.add_handler(
         MessageHandler(
             filters.TEXT & ~filters.COMMAND,
@@ -449,24 +711,38 @@ def main():
         )
     )
 
-    # تسجيل معالج الأخطاء
     application.add_error_handler(
         error_handler
     )
 
-    print("============================")
+    print("=" * 40)
     print("AI ASSISTANT IS RUNNING")
     print("MODEL:", MODEL)
     print("DATABASE:", DATABASE)
-    print("============================")
+    print("ERROR DOCTOR: ACTIVE")
+    print("=" * 40)
 
-    # تشغيل البوت
     application.run_polling()
 
 
-# =====================================
-# 14. نقطة بداية البرنامج
-# =====================================
+# ==================================================
+# 21. START PROGRAM
+# ==================================================
 
 if __name__ == "__main__":
-    main()
+
+    try:
+
+        main()
+
+    except KeyboardInterrupt:
+
+        print("BOT STOPPED")
+
+    except Exception:
+
+        logger.exception(
+            "BOT STARTUP FAILED"
+        )
+
+        raise
