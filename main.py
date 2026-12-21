@@ -1,5 +1,4 @@
-
-import os
+fimport os
 import asyncio
 import logging
 
@@ -147,11 +146,10 @@ async def handle_message(
 
     except Exception as e:
 
-        logging.exception("f {e} ")
+        logging.exception("f{e}")
 
-        await update.message.reply_text(
-            "حصلت مشكلة بسيطة أثناء التفكير 😅\n"
-            "جرّب تبعت رسالتك مرة تانية."
+        await update.message.reply_text(f"{e}") 
+        
         )
 
 # =========================
