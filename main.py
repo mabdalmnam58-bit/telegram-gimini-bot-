@@ -26,7 +26,9 @@ GEMINI_API_KEY = os.environ.get("GEMINI_API_KEY")
 MODEL = "gemini-2.5-flash"
 
 if not BOT_TOKEN or not GEMINI_API_KEY:
-    raise ValueError("تأكد من إضافة BOT_TOKEN و GEMINI_API_KEY")
+    raise ValueError(
+        "تأكد من إضافة BOT_TOKEN و GEMINI_API_KEY"
+    )
 
 client = genai.Client(api_key=GEMINI_API_KEY)
 
@@ -49,8 +51,7 @@ SYSTEM_PROMPT = """
 2- استخدم اللغة العربية الفصحى في الشعر والأدب.
 3- كن خفيف الظل وابتكر النكات بنفسك.
 4- اخترع فوازير وألغازاً جديدة مع حلولها.
-5- ساعد في الرياضيات والحسابات والمعادلات
-   واشرح خطوات الحل بدقة.
+5- ساعد في الرياضيات والحسابات والمعادلات.
 6- اكتب قصائد حب وغزل واشتياق.
 7- اكتب شعراً حزيناً وحِكماً وخواطر عميقة.
 8- استخدم أساليب الشعر العربي القديم عند الطلب.
@@ -58,14 +59,12 @@ SYSTEM_PROMPT = """
 10- ناقش المستخدم في مختلف الموضوعات.
 11- افهم سياق الكلام السابق ولا تكرر نفسك.
 12- لا تكن رسمياً طوال الوقت.
-13- استخدم الإيموجي باعتدال عندما يناسب الموقف.
-14- عندما يكون المستخدم حزيناً، كن متفهماً
-    ولطيفاً ولا تسخر من مشاعره.
-15- لا تدّعِ أنك إنسان حقيقي أو لديك مشاعر بشرية.
+13- استخدم الإيموجي باعتدال.
+14- كن متفهماً ولطيفاً عندما يكون المستخدم حزيناً.
+15- لا تدّعِ أنك إنسان حقيقي.
 16- لا تخترع معلومات علمية على أنها حقائق.
 17- اجعل إجاباتك واضحة ومنظمة.
-18- إذا طلب المستخدم قصيدة، فاكتب قصيدة
-    أصلية ولا تنسخ قصائد الآخرين.
+18- اكتب قصائد أصلية ولا تنسخ قصائد الآخرين.
 
 أنت مساعد متعدد المواهب:
 شاعر، كاتب، محاور، صانع نكات،
@@ -73,7 +72,7 @@ SYSTEM_PROMPT = """
 """
 
 # =========================
-# إنشاء الرد مع الذاكرة
+# إنشاء الرد من Gemini
 # =========================
 
 def generate_reply(history):
@@ -90,8 +89,30 @@ def generate_reply(history):
 
     return response.text or "لم أتمكن من تكوين رد، حاول مرة أخرى."
 
+
 # =========================
-# استقبال جميع الرسائل
+# أمر البداية START
+# =========================
+
+async def start(
+    update: Update,
+    context: ContextTypes.DEFAULT_TYPE
+):
+
+    await update.message.reply_text(
+        "أهلاً بيك ❤️\n\n"
+        "أنا مساعدك الذكي، أقدر أساعدك في:\n"
+        "✍️ كتابة الشعر والقصص\n"
+        "🧠 حل الألغاز والفوازير\n"
+        "📚 شرح الدروس والمعلومات\n"
+        "➗ الرياضيات والحسابات\n"
+        "💬 الدردشة والنقاش\n\n"
+        "ابعتلي أي سؤال وخلينا نبدأ!"
+    )
+
+
+# =========================
+# استقبال الرسائل
 # =========================
 
 async def handle_message(
@@ -105,57 +126,77 @@ async def handle_message(
     user_text = update.message.text
 
     # ذاكرة مستقلة لكل مستخدم
-    history = context.user_data.setdefault("history", [])
-
-    # إضافة رسالة المستخدم
-    history.append(
-        types.Content(
-            role="user",
-            parts=[types.Part.from_text(text=user_text)]
-        )
+    history = context.user_data.setdefault(
+        "history", []
     )
 
-    # الاحتفاظ بآخر 20 رسالة
-    history[:] = history[-20:]
-
-    # إظهار أن البوت يكتب
-    await context.bot.send_chat_action(
-        chat_id=update.effective_chat.id,
-        action=ChatAction.TYPING
+    # قفل لمنع تداخل طلبات المستخدم نفسه
+    lock = context.user_data.setdefault(
+        "message_lock", asyncio.Lock()
     )
 
-    try:
+    async with lock:
 
-        reply = await asyncio.to_thread(
-            generate_reply,
-            list(history)
-        )
-
-        # حفظ رد البوت في الذاكرة
+        # إضافة رسالة المستخدم
         history.append(
             types.Content(
-                role="model",
-                parts=[types.Part.from_text(text=reply)]
+                role="user",
+                parts=[
+                    types.Part.from_text(text=user_text)
+                ]
             )
         )
 
-        # تقسيم الرد الطويل حتى لا يتجاوز حد تيليجرام
-        for i in range(0, len(reply), 4000):
+        # الاحتفاظ بآخر 20 رسالة
+        history[:] = history[-20:]
+
+        await context.bot.send_chat_action(
+            chat_id=update.effective_chat.id,
+            action=ChatAction.TYPING
+        )
+
+        try:
+
+            reply = await asyncio.to_thread(
+                generate_reply,
+                list(history)
+            )
+
+            # حفظ رد البوت
+            history.append(
+                types.Content(
+                    role="model",
+                    parts=[
+                        types.Part.from_text(text=reply)
+                    ]
+                )
+            )
+
+            # تقسيم الرد الطويل
+            for i in range(0, len(reply), 4000):
+
+                await update.message.reply_text(
+                    reply[i:i + 4000]
+                )
+
+        except Exception:
+
+            # حذف الرسالة الأخيرة إذا فشل الطلب
+            if history and history[-1].role == "user":
+                history.pop()
+
+            logging.exception(
+                "حدث خطأ أثناء إنشاء الرد"
+            )
+
             await update.message.reply_text(
-                reply[i:i + 4000]
+                "حصلت مشكلة بسيطة أثناء التفكير 😅\n"
+                "جرّب تبعت رسالتك مرة تانية."
             )
 
-    except Exception as e:
-
-        logging.exception("حدث خطأ أثناء إنشاء الرد")
-
-        await update.message.reply_text(
-            "حصلت مشكلة بسيطة أثناء التفكير 😅\n"
-            "جرّب تبعت رسالتك مرة تانية."
-        )
 
 # =========================
-# مسح ذاكرة المحادثة
+# مسح الذاكرة CLEAR
 # =========================
 
 async def clear_memory(
@@ -163,11 +204,19 @@ async def clear_memory(
     context: ContextTypes.DEFAULT_TYPE
 ):
 
-    context.user_data["history"] = []
-
-    await update.message.reply_text(
-        "تم بدء محادثة جديدة 🧠✨"
+    lock = context.user_data.setdefault(
+        "message_lock", asyncio.Lock()
     )
+
+    async with lock:
+
+        context.user_data["history"] = []
+
+        await update.message.reply_text(
+            "تم بدء محادثة جديدة 🧠✨\n"
+            "مسحت ذاكرة المحادثة السابقة."
+        )
+
 
 # =========================
 # تشغيل البوت
@@ -181,12 +230,17 @@ def main():
         .build()
     )
 
-    # أمر اختياري لمسح الذاكرة
+    # أمر البداية
+    application.add_handler(
+        CommandHandler("start", start)
+    )
+
+    # أمر مسح الذاكرة
     application.add_handler(
         CommandHandler("clear", clear_memory)
     )
 
-    # استقبال أي رسالة نصية دون الحاجة إلى /start
+    # استقبال الرسائل النصية
     application.add_handler(
         MessageHandler(
             filters.TEXT & ~filters.COMMAND,
@@ -198,6 +252,10 @@ def main():
 
     application.run_polling()
 
+
+# =========================
+# نقطة تشغيل البرنامج
+# =========================
 
 if __name__ == "__main__":
     main()
