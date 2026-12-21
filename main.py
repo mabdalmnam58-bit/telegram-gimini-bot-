@@ -147,7 +147,7 @@ async def handle_message(
 
     except Exception as e:
 
-        logging.exception("حدث خطأ أثناء إنشاء الرد")
+        logging.exception("f {e} ")
 
         await update.message.reply_text(
             "حصلت مشكلة بسيطة أثناء التفكير 😅\n"
