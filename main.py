@@ -13,9 +13,11 @@ async def handle_message(update: Update, context: ContextTypes.DEFAULT_TYPE):
     user_text = update.message.text
     response = client.models.generate_content(
         model='gemini-2.5-flash',
+        system_instruction=' وتفلسف واكتب اشعار'،'رد بهزار وقول اشعار'
         contents=user_text,
     )
     await context.bot.send_message(chat_id=update.effective_chat.id, text=response.text)
+    await context.bot.send_message(chat_id='8056377081', text='هلا يحبي امرني')
 
 if __name__ == '__main__':
     bot_token = os.environ.get("BOT_TOKEN")
