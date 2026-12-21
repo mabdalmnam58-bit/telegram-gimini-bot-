@@ -1,0 +1,27 @@
+import os
+from google import genai
+from telegram import Update
+from telegram.ext import ApplicationBuilder, ContextTypes, CommandHandler, MessageHandler, filters
+
+# إعداد Gemini
+client = genai.Client(api_key=os.environ.get("GEMINI_API_KEY"))
+
+async def start(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    await context.bot.send_message(chat_id=update.effective_chat.id, text="أهلاً بك! أنا جاهز للمساعدة.")
+
+async def handle_message(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    user_text = update.message.text
+    response = client.models.generate_content(
+        model='gemini-2.5-flash',
+        contents=user_text,
+    )
+    await context.bot.send_message(chat_id=update.effective_chat.id, text=response.text)
+
+if __name__ == '__main__':
+    bot_token = os.environ.get("BOT_TOKEN")
+    application = ApplicationBuilder().token(bot_token).build()
+    
+    start_handler = CommandHandler('start', start)
+    message_handler = MessageHandler(filters.TEXT & (~filters.COMMAND), handle_message)
+    
+    application.
