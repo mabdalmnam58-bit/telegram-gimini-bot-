@@ -22,7 +22,7 @@ from telegram.ext import (
 BOT_TOKEN = os.environ.get("BOT_TOKEN")
 GEMINI_API_KEY = os.environ.get("GEMINI_API_KEY")
 
-MODEL = "gemini-3.5-flash_lite"
+MODEL = "gemini-1.5-flash"
 
 if not BOT_TOKEN or not GEMINI_API_KEY:
     raise ValueError("تأكد من إضافة BOT_TOKEN و GEMINI_API_KEY")
