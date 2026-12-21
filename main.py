@@ -1,4 +1,5 @@
-mport os
+
+import os
 import asyncio
 import logging
 
@@ -22,7 +23,7 @@ from telegram.ext import (
 BOT_TOKEN = os.environ.get("BOT_TOKEN")
 GEMINI_API_KEY = os.environ.get("GEMINI_API_KEY")
 
-MODEL = "gemini_1.5_flash"
+MODEL = "gemini-2.5-flash"
 
 if not BOT_TOKEN or not GEMINI_API_KEY:
     raise ValueError("تأكد من إضافة BOT_TOKEN و GEMINI_API_KEY")
@@ -114,8 +115,8 @@ async def handle_message(
         )
     )
 
-    # الاحتفاظ بآخر 40 رسالة
-    history[:] = history[-40:]
+    # الاحتفاظ بآخر 20 رسالة
+    history[:] = history[-20:]
 
     # إظهار أن البوت يكتب
     await context.bot.send_chat_action(
@@ -146,21 +147,17 @@ async def handle_message(
 
     except Exception as e:
 
-        logging.exception("f"{e})
+        logging.exception("حدث خطأ أثناء إنشاء الرد")
 
-        await update.message.reply_text("f"{e}) 
+        await update.message.reply_text(
+            "حصلت مشكلة بسيطة أثناء التفكير 😅\n"
+            "جرّب تبعت رسالتك مرة تانية."
+        )
 
 # =========================
 # مسح ذاكرة المحادثة
 # =========================
 
-async def start(
-    update: Update,
-    context: ContextTypes.DEFAULT_TYPE
-):
-    await update.message.reply_text(
-        "أهلاً بيك ❤️ أنا مساعدك الذكي، ابعتلي أي سؤال."
-    )
 async def clear_memory(
     update: Update,
     context: ContextTypes.DEFAULT_TYPE
