@@ -1,2 +1,2 @@
-python-telegram-bot
+pip install -U python-telegram-bot
 google-genai
