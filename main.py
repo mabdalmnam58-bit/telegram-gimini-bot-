@@ -1,4 +1,4 @@
-fimport os
+import os
 import asyncio
 import logging
 
@@ -149,8 +149,6 @@ async def handle_message(
         logging.exception("f{e}")
 
         await update.message.reply_text(f"{e}") 
-        
-        )
 
 # =========================
 # مسح ذاكرة المحادثة
