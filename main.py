@@ -16,7 +16,7 @@ async def handle_message(update: Update, context: ContextTypes.DEFAULT_TYPE):
         model='gemini-2.5-flash',
         contents=user_text,
         config=types.GenerateContentConfig(
-            system_instruction='رد بهزار وتفلسف واكتب اشعار'
+            system_instruction='رد بهزار وتفلسف واكتب شعار'
         ),
     )
     await context.bot.send_message(chat_id=update.effective_chat.id, text=response.text)
