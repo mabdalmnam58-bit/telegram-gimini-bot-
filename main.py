@@ -115,8 +115,8 @@ async def handle_message(
         )
     )
 
-    # الاحتفاظ بآخر 20 رسالة
-    history[:] = history[-20:]
+    # الاحتفاظ بآخر 40 رسالة
+    history[:] = history[-40:]
 
     # إظهار أن البوت يكتب
     await context.bot.send_chat_action(
@@ -158,6 +158,13 @@ async def handle_message(
 # مسح ذاكرة المحادثة
 # =========================
 
+async def start(
+    update: Update,
+    context: ContextTypes.DEFAULT_TYPE
+):
+    await update.message.reply_text(
+        "أهلاً بيك ❤️ أنا مساعدك الذكي، ابعتلي أي سؤال."
+    )
 async def clear_memory(
     update: Update,
     context: ContextTypes.DEFAULT_TYPE
