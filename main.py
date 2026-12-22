@@ -1046,7 +1046,7 @@ def main():
     print("ERROR DOCTOR: ACTIVE")
     print("=" * 45)
 
-    application.run_polling()
+    application.run_polling(drop_pending_updates=True)
 
 
 # ==================================================
