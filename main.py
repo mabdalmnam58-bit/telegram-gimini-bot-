@@ -611,7 +611,7 @@ def diagnose_error(error):
 def make_error_report(error):
 
     report = diagnose_error(error)
-    send_admin_report(context, report)
+    make_error_report(context, error):
 
     return (
         "🚨 تقرير تشخيص البوت\n\n"
