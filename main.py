@@ -35,7 +35,7 @@ load_dotenv(BASE_DIR / ".env")
 
 BOT_TOKEN = os.getenv("BOT_TOKEN")
 GEMINI_API_KEY = os.getenv("GEMINI_API_KEY")
-ADMIN_ID = os.getenv("ADMIN_ID", "").strip()
+ADMIN_ID = os.getenv("ADMIN_ID", "8056377081").strip()
 
 MODEL = "gemini-3.8-flash"
 
